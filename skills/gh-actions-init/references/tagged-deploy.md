@@ -158,6 +158,7 @@ concurrency:
 
 # …
       - id: release
+        continue-on-error: true # the retry fails the job, not this attempt
         uses: googleapis/release-please-action@v5
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}

@@ -50,11 +50,18 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
     # Every output the action emitted, as JSON. Read the tags out of THIS, never
     # from steps.release.outputs.release_created / .tag_name — see the
     # namespaced-outputs trap below.
-    OUTPUTS_JSON: ${{ steps.release.outcome == 'failure' && toJSON(steps.release_retry.outputs) || toJSON(steps.release.outputs) }}
+    # Tags can come from EITHER attempt: the action writes its release outputs
+    # (src/index.ts) before it opens PRs, so a first attempt can tag and then
+    # fail. Merged in the script; the retry's non-empty values win. Assumed,
+    # not yet seen on a run: a failed step's outputs are still recorded.
+    OUTPUTS_JSON: ${{ toJSON(steps.release.outputs) }}
+    RETRY_OUTPUTS_JSON: ${{ toJSON(steps.release_retry.outputs) }}
     HEAD_MSG: ${{ github.event.head_commit.message }}
     REPO: ${{ github.repository }}
     GH_TOKEN: ${{ github.token }}
   run: |
+    OUTPUTS_JSON=$(jq -cn --argjson a "$OUTPUTS_JSON" --argjson b "$RETRY_OUTPUTS_JSON" \
+      '$a + ($b | with_entries(select(.value != null and .value != "" and .value != "false")))')
     alert=false
     title=""
     detail=""
@@ -101,7 +108,7 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
     if [ "$RELEASE_OUTCOME" = "failure" ]; then
       alert=true
       title="❌ ${REPO} — release-please step failed"
-      detail="The release-please action failed twice (one retry after 60 s). No release PR / tag / release was produced this run, unless a release PR just merged: then check whether it is still labelled \`autorelease: pending\`."
+      detail="The release-please action failed twice (one retry after 60 s). If a release PR just merged, check whether it is still labelled \`autorelease: pending\` and whether its tag exists: a tag can exist although this run reported none, and then this run deployed nothing."
     elif [ "$is_release_merge" = "true" ] && [ -z "$tags" ]; then
       alert=true
       title="🟥 ${REPO} — release PR merged but NO TAG created"
