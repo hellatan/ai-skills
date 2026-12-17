@@ -61,7 +61,7 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
     GH_TOKEN: ${{ github.token }}
   run: |
     OUTPUTS_JSON=$(jq -cn --arg a "$OUTPUTS_JSON" --arg b "$RETRY_OUTPUTS_JSON" \
-      '(($a | fromjson?) // {}) + ((($b | fromjson?) // {}) | with_entries(select(.value != null and .value != "" and .value != "false")))')
+      '(($a | fromjson?) // {}) + ((($b | fromjson?) // {}) | with_entries(select(.value != null and .value != "" and .value != "false" and .value != "[]")))')
     alert=false
     title=""
     detail=""
@@ -108,7 +108,11 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
     if [ "$RELEASE_OUTCOME" = "failure" ]; then
       alert=true
       title="❌ ${REPO} — release-please step failed"
-      detail="The release-please action failed twice (one retry after 60 s). If a release PR just merged, check whether it is still labelled \`autorelease: pending\` and whether its tag exists: a tag can exist although this run reported none, and then this run deployed nothing."
+      if [ -n "$tags" ]; then
+        detail="The release-please action failed twice (one retry after 60 s), after cutting $(printf '%s' "$tags" | tr '\n' ' '). This run did not deploy it: deploy that tag by hand. If the release PR is still labelled \`autorelease: pending\`, re-run this workflow: the re-run relabels it."
+      else
+        detail="The release-please action failed twice (one retry after 60 s). Re-run this workflow if a release PR just merged and is still labelled \`autorelease: pending\`, or its tag is missing."
+      fi
     elif [ "$is_release_merge" = "true" ] && [ -z "$tags" ]; then
       alert=true
       title="🟥 ${REPO} — release PR merged but NO TAG created"
