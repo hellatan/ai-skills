@@ -60,8 +60,8 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
     REPO: ${{ github.repository }}
     GH_TOKEN: ${{ github.token }}
   run: |
-    OUTPUTS_JSON=$(jq -cn --argjson a "$OUTPUTS_JSON" --argjson b "$RETRY_OUTPUTS_JSON" \
-      '$a + ($b | with_entries(select(.value != null and .value != "" and .value != "false")))')
+    OUTPUTS_JSON=$(jq -cn --arg a "$OUTPUTS_JSON" --arg b "$RETRY_OUTPUTS_JSON" \
+      '(($a | fromjson?) // {}) + ((($b | fromjson?) // {}) | with_entries(select(.value != null and .value != "" and .value != "false")))')
     alert=false
     title=""
     detail=""

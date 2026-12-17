@@ -67,8 +67,12 @@ jobs:
       # case although nothing is stuck (src/manifest.ts, createReleasesForPullRequest).
       #
       # The first attempt is continue-on-error; the retry is the one that fails
-      # the job. Every reader of the step's result (verify-tag, auto-merge) takes
-      # the retry's outcome and outputs when it ran, the first attempt's otherwise.
+      # the job. Readers take the retry's OUTCOME when it ran (the first
+      # attempt's otherwise; verify-tag, auto-merge) and verify-tag MERGES both
+      # attempts' outputs: the action writes its release outputs before it opens
+      # PRs, so a first attempt can tag and then fail. In the duplicate-tag case
+      # above neither attempt reports the tag (the relabel comes before the
+      # outputs), so it is alerted on and not deployed by this run.
       - id: release
         continue-on-error: true
         uses: googleapis/release-please-action@v5
