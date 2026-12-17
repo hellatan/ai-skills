@@ -150,6 +150,22 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
       **Repo:** ${{ github.server_url }}/${{ github.repository }}
       [View run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) · [Release PRs](${{ github.server_url }}/${{ github.repository }}/pulls?q=is%3Apr+label%3A%22autorelease%3A+pending%22)
 
+# The first release-please attempt failed and the retry recovered: nothing to
+# do, but post it so repeated API failures are seen before they cost a release.
+# Orange, not red, and no failure of the run. Skipped (success()) when a later
+# step failed: that step's own red alert covers the run.
+- name: Notice — release-please recovered on retry
+  if: ${{ steps.release.outcome == 'failure' && steps.release_retry.outcome == 'success' }}
+  uses: ./.github/actions/discord-alert
+  with:
+    webhook: ${{ secrets.<ALERT_WEBHOOK_SECRET> }}
+    color: "15105570"
+    title: "🟧 ${{ github.repository }} — release-please recovered on retry"
+    description: |
+      The first release-please attempt failed; the retry 60 s later succeeded. Nothing to do. Open the first attempt's log in the run to see the error.
+
+      [View run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+
 - name: Fail the run if a release was expected but missing
   if: ${{ always() && steps.check.outputs.alert == 'true' }}
   run: |
