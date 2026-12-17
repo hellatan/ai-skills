@@ -53,7 +53,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4 # required for the local ./.github/actions/discord-alert composite
 
+      # One retry. Failures of this step in practice are GitHub API blips
+      # ("other side closed", HTTP 503 "No server is currently available"), fixed
+      # by re-running the identical job. One that lands on a release-PR merge
+      # leaves the PR `autorelease: pending`, which blocks every later release
+      # until someone re-runs it by hand.
+      #
+      # Re-running is safe at any point of a failed attempt: release-please
+      # recomputes everything from GitHub. If the first attempt created the
+      # release but died before relabelling the PR, the retry finds the tag,
+      # relabels the PR `autorelease: tagged` (clearing the stuck state) and then
+      # exits non-zero on the duplicate tag, so the alert still fires in that one
+      # case although nothing is stuck (src/manifest.ts, createReleasesForPullRequest).
+      #
+      # The first attempt is continue-on-error; the retry is the one that fails
+      # the job. Every reader of the step's result (verify-tag, auto-merge) takes
+      # the retry's outcome and outputs when it ran, the first attempt's otherwise.
       - id: release
+        continue-on-error: true
         uses: googleapis/release-please-action@v5
         with:
           # Author the release PR as a non-bot identity (a PAT in repo secrets,
@@ -67,6 +84,22 @@ jobs:
           # repo's DEFAULT branch — which gitflow-init sets to `develop` — so
           # without this it manages develop and opens release PRs against
           # develop instead of main, even though it's triggered by main pushes.
+          target-branch: main
+          config-file: .github/release-please-config.json
+          manifest-file: .github/.release-please-manifest.json
+
+      - name: Wait before retrying release-please
+        if: ${{ steps.release.outcome == 'failure' }}
+        run: |
+          echo "::warning::release-please failed; retrying once in 60 s."
+          sleep 60
+
+      # Same inputs as the first attempt — keep the two `with:` blocks identical.
+      - id: release_retry
+        if: ${{ steps.release.outcome == 'failure' }}
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           target-branch: main
           config-file: .github/release-please-config.json
           manifest-file: .github/.release-please-manifest.json

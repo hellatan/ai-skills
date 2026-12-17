@@ -32,7 +32,7 @@ release-please can merge a release PR, report the run as **success**, and still 
 
 ## 1. `verify-tag` — appended to `release-please.yml`
 
-These steps go on the **same** `release-please` job (reusing its runner — no extra job/spin-up). They need `id: release` on the release-please-action step and a checkout for the local composite. The complete `release-please.yml` (with these steps folded in) is in `references/release-please.md`; the verify-specific steps are:
+These steps go on the **same** `release-please` job (reusing its runner — no extra job/spin-up). They need `id: release` on the release-please-action step (first attempt, `continue-on-error: true`) and `id: release_retry` on its one retry (see `references/release-please.md`), and a checkout for the local composite. The complete `release-please.yml` (with these steps folded in) is in `references/release-please.md`; the verify-specific steps are:
 
 ```yaml
 # verify-tag — final goal of the whole release setup: a merged release PR MUST
@@ -45,11 +45,12 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
   id: check
   if: always()
   env:
-    RELEASE_OUTCOME: ${{ steps.release.outcome }}
+    # The retry's result when it ran, the first attempt's otherwise.
+    RELEASE_OUTCOME: ${{ steps.release.outcome == 'failure' && steps.release_retry.outcome || steps.release.outcome }}
     # Every output the action emitted, as JSON. Read the tags out of THIS, never
     # from steps.release.outputs.release_created / .tag_name — see the
     # namespaced-outputs trap below.
-    OUTPUTS_JSON: ${{ toJSON(steps.release.outputs) }}
+    OUTPUTS_JSON: ${{ steps.release.outcome == 'failure' && toJSON(steps.release_retry.outputs) || toJSON(steps.release.outputs) }}
     HEAD_MSG: ${{ github.event.head_commit.message }}
     REPO: ${{ github.repository }}
     GH_TOKEN: ${{ github.token }}
@@ -100,7 +101,7 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
     if [ "$RELEASE_OUTCOME" = "failure" ]; then
       alert=true
       title="❌ ${REPO} — release-please step failed"
-      detail="The release-please action failed. No release PR / tag / release was produced this run."
+      detail="The release-please action failed twice (one retry after 60 s). No release PR / tag / release was produced this run, unless a release PR just merged: then check whether it is still labelled \`autorelease: pending\`."
     elif [ "$is_release_merge" = "true" ] && [ -z "$tags" ]; then
       alert=true
       title="🟥 ${REPO} — release PR merged but NO TAG created"
