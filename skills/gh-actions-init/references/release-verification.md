@@ -111,7 +111,7 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
       if [ -n "$tags" ]; then
         detail="The release-please action failed twice (one retry after 60 s), after cutting $(printf '%s' "$tags" | tr '\n' ' '). This run did not deploy it: deploy that tag by hand. If the release PR is still labelled \`autorelease: pending\`, re-run this workflow: the re-run relabels it."
       else
-        detail="The release-please action failed twice (one retry after 60 s). Re-run this workflow if a release PR just merged and is still labelled \`autorelease: pending\`, or its tag is missing."
+        detail="The release-please action failed twice (one retry after 60 s). Re-run this workflow if a release PR just merged and is still labelled \`autorelease: pending\`, or its tag is missing. If its tag exists but was never deployed (a retry can relabel the PR and then fail on the duplicate tag), deploy that tag by hand: no later run will."
       fi
     elif [ "$is_release_merge" = "true" ] && [ -z "$tags" ]; then
       alert=true
