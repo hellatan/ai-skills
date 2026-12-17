@@ -32,7 +32,7 @@ release-please can merge a release PR, report the run as **success**, and still 
 
 ## 1. `verify-tag` — appended to `release-please.yml`
 
-These steps go on the **same** `release-please` job (reusing its runner — no extra job/spin-up). They need `id: release` on the release-please-action step and a checkout for the local composite. The complete `release-please.yml` (with these steps folded in) is in `references/release-please.md`; the verify-specific steps are:
+These steps go on the **same** `release-please` job (reusing its runner — no extra job/spin-up). They need `id: release` on the release-please-action step (first attempt, `continue-on-error: true`) and `id: release_retry` on its one retry (see `references/release-please.md`), and a checkout for the local composite. The complete `release-please.yml` (with these steps folded in) is in `references/release-please.md`; the verify-specific steps are:
 
 ```yaml
 # verify-tag — final goal of the whole release setup: a merged release PR MUST
@@ -45,15 +45,23 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
   id: check
   if: always()
   env:
-    RELEASE_OUTCOME: ${{ steps.release.outcome }}
+    # The retry's result when it ran, the first attempt's otherwise.
+    RELEASE_OUTCOME: ${{ steps.release.outcome == 'failure' && steps.release_retry.outcome || steps.release.outcome }}
     # Every output the action emitted, as JSON. Read the tags out of THIS, never
     # from steps.release.outputs.release_created / .tag_name — see the
     # namespaced-outputs trap below.
+    # Tags can come from EITHER attempt: the action writes its release outputs
+    # (src/index.ts) before it opens PRs, so a first attempt can tag and then
+    # fail. Merged in the script; the retry's non-empty values win. Assumed,
+    # not yet seen on a run: a failed step's outputs are still recorded.
     OUTPUTS_JSON: ${{ toJSON(steps.release.outputs) }}
+    RETRY_OUTPUTS_JSON: ${{ toJSON(steps.release_retry.outputs) }}
     HEAD_MSG: ${{ github.event.head_commit.message }}
     REPO: ${{ github.repository }}
     GH_TOKEN: ${{ github.token }}
   run: |
+    OUTPUTS_JSON=$(jq -cn --arg a "$OUTPUTS_JSON" --arg b "$RETRY_OUTPUTS_JSON" \
+      '(($a | fromjson?) // {}) + ((($b | fromjson?) // {}) | with_entries(select(.value != null and .value != "" and .value != "false" and .value != "[]")))')
     alert=false
     title=""
     detail=""
@@ -100,7 +108,11 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
     if [ "$RELEASE_OUTCOME" = "failure" ]; then
       alert=true
       title="❌ ${REPO} — release-please step failed"
-      detail="The release-please action failed. No release PR / tag / release was produced this run."
+      if [ -n "$tags" ]; then
+        detail="The release-please action failed twice (one retry after 60 s), after cutting $(printf '%s' "$tags" | tr '\n' ' '). This run did not deploy it: deploy that tag by hand. If the release PR is still labelled \`autorelease: pending\`, re-run this workflow: the re-run relabels it."
+      else
+        detail="The release-please action failed twice (one retry after 60 s). Re-run this workflow if a release PR just merged and is still labelled \`autorelease: pending\`, or its tag is missing. If its tag exists but was never deployed (a retry can relabel the PR and then fail on the duplicate tag), deploy that tag by hand: no later run will."
+      fi
     elif [ "$is_release_merge" = "true" ] && [ -z "$tags" ]; then
       alert=true
       title="🟥 ${REPO} — release PR merged but NO TAG created"
@@ -137,6 +149,25 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
       **Commit:** [`${{ github.sha }}`](${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }})
       **Repo:** ${{ github.server_url }}/${{ github.repository }}
       [View run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) · [Release PRs](${{ github.server_url }}/${{ github.repository }}/pulls?q=is%3Apr+label%3A%22autorelease%3A+pending%22)
+
+# The first release-please attempt failed and the retry recovered: nothing to
+# do, but post it so repeated API failures are seen before they cost a release.
+# Orange, not red, and no failure of the run. Skipped when the check above
+# raised a red alert (it exits 0, so success() alone would not skip it). If
+# you place it after the auto-merge step, also test that step's alert output.
+# A failed webhook post never turns the job red.
+- name: Notice — release-please recovered on retry
+  if: ${{ steps.release.outcome == 'failure' && steps.release_retry.outcome == 'success' && steps.check.outputs.alert != 'true' }}
+  continue-on-error: true
+  uses: ./.github/actions/discord-alert
+  with:
+    webhook: ${{ secrets.<ALERT_WEBHOOK_SECRET> }}
+    color: "15105570"
+    title: "🟧 ${{ github.repository }} — release-please recovered on retry"
+    description: |
+      The first release-please attempt failed; the retry 60 s later succeeded. Nothing to do. Open the first attempt's log in the run to see the error.
+
+      [View run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
 
 - name: Fail the run if a release was expected but missing
   if: ${{ always() && steps.check.outputs.alert == 'true' }}
