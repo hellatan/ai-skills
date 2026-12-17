@@ -152,10 +152,13 @@ These steps go on the **same** `release-please` job (reusing its runner — no e
 
 # The first release-please attempt failed and the retry recovered: nothing to
 # do, but post it so repeated API failures are seen before they cost a release.
-# Orange, not red, and no failure of the run. Skipped (success()) when a later
-# step failed: that step's own red alert covers the run.
+# Orange, not red, and no failure of the run. Skipped when the check above
+# raised a red alert (it exits 0, so success() alone would not skip it); the
+# automerge test only matters if this step is placed after auto-merge. A
+# failed webhook post never turns the job red.
 - name: Notice — release-please recovered on retry
-  if: ${{ steps.release.outcome == 'failure' && steps.release_retry.outcome == 'success' }}
+  if: ${{ steps.release.outcome == 'failure' && steps.release_retry.outcome == 'success' && steps.check.outputs.alert != 'true' && steps.automerge.outputs.alert != 'true' }}
+  continue-on-error: true
   uses: ./.github/actions/discord-alert
   with:
     webhook: ${{ secrets.<ALERT_WEBHOOK_SECRET> }}
