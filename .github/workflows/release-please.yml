@@ -28,7 +28,25 @@ jobs:
     steps:
       - uses: actions/checkout@v6 # required for the local ./.github/actions/discord-alert composite
 
+      # One retry. Every recorded failure of this step has been GitHub's API, not
+      # the config ("other side closed"; an HTTP 503 "No server is currently
+      # available"). Both were fixed by re-running the identical job. One landed
+      # on a release-PR merge, so the PR stayed `autorelease: pending` and
+      # blocked every later release until someone re-ran it by hand.
+      #
+      # Re-running is safe at any point of a failed attempt: release-please
+      # recomputes everything from GitHub. If the first attempt created the
+      # release but died before relabelling the PR, the retry finds the tag,
+      # relabels the PR `autorelease: tagged` (the stuck state is cleared) and
+      # then exits non-zero on the duplicate tag, so the alert below still fires
+      # in that one case although nothing is stuck (read in src/manifest.ts,
+      # createReleasesForPullRequest).
+      #
+      # The first attempt is continue-on-error; the retry is the one that fails
+      # the job. Readers take the retry's OUTCOME when it ran (the first
+      # attempt's otherwise) and MERGE both attempts' outputs (verify-tag).
       - id: release
+        continue-on-error: true
         uses: googleapis/release-please-action@v5
         with:
           # Author the release PR as a real identity, not github-actions[bot]:
@@ -39,6 +57,21 @@ jobs:
           # Releases are cut from main. Without this, the action defaults to the
           # repo's default branch (develop, per gitflow), so it opened its release
           # PR against develop and never tagged merges into main.
+          target-branch: main
+          config-file: .github/release-please-config.json
+          manifest-file: .github/.release-please-manifest.json
+
+      - name: Wait before retrying release-please
+        if: ${{ steps.release.outcome == 'failure' }}
+        run: |
+          echo "::warning::release-please failed; retrying once in 60 s."
+          sleep 60
+
+      - id: release_retry
+        if: ${{ steps.release.outcome == 'failure' }}
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           target-branch: main
           config-file: .github/release-please-config.json
           manifest-file: .github/.release-please-manifest.json
@@ -66,12 +99,20 @@ jobs:
         id: check
         if: always()
         env:
-          RELEASE_OUTCOME: ${{ steps.release.outcome }}
+          # The retry's result when it ran, the first attempt's otherwise.
+          RELEASE_OUTCOME: ${{ steps.release.outcome == 'failure' && steps.release_retry.outcome || steps.release.outcome }}
+          # Tags can come from EITHER attempt: the action writes its release outputs
+          # (src/index.ts) before it opens PRs, so a first attempt can tag and then
+          # fail. Merged in the script; the retry's non-empty values win. Assumed,
+          # not yet seen on a run: a failed step's outputs are still recorded.
           OUTPUTS_JSON: ${{ toJSON(steps.release.outputs) }}
+          RETRY_OUTPUTS_JSON: ${{ toJSON(steps.release_retry.outputs) }}
           HEAD_MSG: ${{ github.event.head_commit.message }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          OUTPUTS_JSON=$(jq -cn --arg a "$OUTPUTS_JSON" --arg b "$RETRY_OUTPUTS_JSON" \
+            '(($a | fromjson?) // {}) + ((($b | fromjson?) // {}) | with_entries(select(.value != null and .value != "" and .value != "false" and .value != "[]")))')
           alert=false
           title=""
           detail=""
@@ -123,7 +164,11 @@ jobs:
           if [ "$RELEASE_OUTCOME" = "failure" ]; then
             alert=true
             title="❌ ${REPO} — release-please step failed"
-            detail="The release-please action failed. No release PR / tag / release was produced this run."
+            if [ -n "$tags" ]; then
+              detail="The release-please action failed twice (one retry after 60 s), after cutting $(printf '%s' "$tags" | tr '\n' ' '). If the release PR is still labelled \`autorelease: pending\`, re-run this workflow: the re-run relabels it."
+            else
+              detail="The release-please action failed twice (one retry after 60 s). Re-run this workflow if a release PR just merged and is still labelled \`autorelease: pending\`, or its tag is missing."
+            fi
           elif [ "$is_release_merge" = "true" ] && [ -z "$tags" ]; then
             alert=true
             title="🟥 ${REPO} — release PR merged but NO TAG created"
@@ -213,7 +258,7 @@ jobs:
       # RELEASE_CHECKS_TIMEOUT_SECONDS.
       - name: Auto-merge the release PR
         id: automerge
-        if: ${{ steps.release.outcome == 'success' && steps.check.outputs.released != 'true' && vars.RELEASE_AUTOMERGE != 'false' }}
+        if: ${{ (steps.release.outcome == 'success' || steps.release_retry.outcome == 'success') && steps.check.outputs.released != 'true' && vars.RELEASE_AUTOMERGE != 'false' }}
         env:
           # Reads run as the built-in token (needs checks:read + statuses:read).
           # The PAT is deliberately NOT the ambient GH_TOKEN — it cannot read
@@ -408,6 +453,24 @@ jobs:
             **Commit:** [`${{ github.sha }}`](${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }})
             **Repo:** ${{ github.server_url }}/${{ github.repository }}
             [View run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) · [Release PRs](${{ github.server_url }}/${{ github.repository }}/pulls?q=is%3Apr+label%3A%22autorelease%3A+pending%22)
+
+      # The first release-please attempt failed and the retry recovered: nothing to
+      # do, but post it so repeated API failures are seen before they cost a release.
+      # Orange, not red, and no failure of the run. Skipped when this run raised a
+      # red alert (those steps exit 0, so success() alone would not skip it), and a
+      # failed webhook post never turns the job red.
+      - name: Notice — release-please recovered on retry
+        if: ${{ steps.release.outcome == 'failure' && steps.release_retry.outcome == 'success' && steps.check.outputs.alert != 'true' && steps.automerge.outputs.alert != 'true' }}
+        continue-on-error: true
+        uses: ./.github/actions/discord-alert
+        with:
+          webhook: ${{ secrets.DISCORD_GH_ERRORS_WEBHOOK }}
+          color: "15105570"
+          title: "🟧 ${{ github.repository }} — release-please recovered on retry"
+          description: |
+            The first release-please attempt failed; the retry 60 s later succeeded. Nothing to do. Open the first attempt's log in the run to see the error.
+
+            [View run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
 
       # ── recovery notice ───────────────────────────────────────────────────
       # A red alert with no green follow-up leaves the channel's last word on a
