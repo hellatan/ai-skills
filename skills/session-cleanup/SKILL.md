@@ -42,6 +42,31 @@ target.
 Report the real git state — never from memory:
 
 - Uncommitted changes and untracked files (`git status`).
+- **Scaffolding the session itself created**: symlinks or copies placed to make a
+  worktree runnable (a `.venv` or `node_modules` symlinked from the main checkout, a
+  copied `.env`), and temporary edits made for the same reason (a config entry in a
+  tracked file, or in a file outside the repo). Each one is a **gap, never a note**,
+  and it holds the verdict at `⛔` until it is removed or the user explicitly chooses
+  to keep it (for example, because they will keep working in the worktree). "Harmless
+  because it goes when the worktree is removed" does not count: the worktree may be
+  kept. Find candidates with checks that do not rely on memory, aimed at the worktree
+  by path (the shell's working directory can drift):
+  `git -C <worktree> status --ignored --porcelain` (gitignored copies do not show in
+  a plain `git status`), and, for symlinks,
+  `find <worktree> \( -name .git -o -name node_modules -o -name .venv \) -type d -prune -o -type l -print`
+  (the prune skips real dependency directories full of their own links, while a
+  symlinked `node_modules` or `.venv` is still listed). Work out from the session's
+  actions which of them it made, and ask the user about any you cannot place.
+  Then offer to remove each one, **without touching what it points to**:
+  - A symlink: confirm it with `test -L <path>`, then `rm <path>`, with no `-r` and no
+    trailing slash. `rm -rf <link>/` follows the link and deletes the main checkout's
+    directory, which other worktrees share.
+  - A copied directory or file: confirm that it sits under this worktree's path and is
+    not a symlink, then delete it.
+  - A temporary edit: read `git diff <file>` first. Use `git checkout -- <file>` only
+    when the temporary edit is the file's only change, because it discards every
+    uncommitted change in the file. Otherwise remove just those lines by hand, as
+    you would outside the repo.
 - Unpushed commits (`git log @{u}..HEAD`, or note there is no upstream).
 - Live PR state, checked now, not recalled — a PR's draft/merged/CI status
   changes out of band, so query it (e.g. `gh pr view`) rather than trusting an
@@ -204,7 +229,9 @@ Close with a definitive line, scoped **only to the work in this conversation**.
 There are three possible states:
 
 - `⛔ Not yet` — a hard blocker: work claimed done but unverified, a dirty/unpushed
-  git state (Phases 1–2), **or an open retro action item that is not filed anywhere
+  git state (Phases 1–2), scaffolding the session created that is neither removed
+  nor explicitly kept by the user (Phase 2; gitignored copies count, though
+  `git status` looks clean), **or an open retro action item that is not filed anywhere
   durable** (Phase 3). Name the blocker(s). The action-item block lifts the moment
   every open item is filed or consciously dropped (rationale below).
 - `⏸ Your call to make` — Phases 1–2 are clean, but a warranted
@@ -242,11 +269,11 @@ or learning) never produces `⛔`; only an unfiled, already-existing action item
 decision (file it or drop it), not on the follow-up work being completed.
 
 **One thing does belong right at the close:** if Phase 2 found that this session's
-own worktree is the leftover to remove, the copy-pasteable
-`cd <main-checkout> && git worktree remove --force <worktree-path> && git branch -D <current-branch> …`
-command goes here — the last thing the user sees — with its one-line warning (run
-it after archiving, from outside the worktree, never touching another live
-session's worktree). That is the cleanup they cannot run inline, so it must ship
+own worktree is the leftover to remove, the copy-pasteable multi-line
+`git -C <main-checkout>` block from Phase 2 (one command per line, never a single
+`cd … && …` line, which gets a Run button) goes here — the last thing the user
+sees — with its one-line warning (run it after archiving, from outside the
+worktree, never touching another live session's worktree). That is the cleanup they cannot run inline, so it must ship
 with the verdict, not get deferred into a vague hand-off. This is the only command
 the verdict carries; it is not license to append other to-dos.
 
