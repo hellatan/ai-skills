@@ -158,12 +158,15 @@ concurrency:
 
 # …
       - id: release
+        continue-on-error: true # the retry fails the job, not this attempt
         uses: googleapis/release-please-action@v5
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           target-branch: stage
           config-file: .github/release-please-config.stage.json
           manifest-file: .github/.release-please-manifest.stage.json
+      # …plus the same wait + `release_retry` steps as the production workflow,
+      # with these stage inputs.
 ```
 
 …and the auto-merge step's PR lookup uses `base=stage` rather than `base=main`.
@@ -387,7 +390,7 @@ Do these in that order. Deleting the variable before the secret exists leaves a 
 # RELEASE_CHECKS_TIMEOUT_SECONDS.
 - name: Auto-merge the release PR
   id: automerge
-  if: ${{ steps.release.outcome == 'success' && steps.check.outputs.released != 'true' && vars.RELEASE_AUTOMERGE != 'false' }}
+  if: ${{ (steps.release.outcome == 'success' || steps.release_retry.outcome == 'success') && steps.check.outputs.released != 'true' && vars.RELEASE_AUTOMERGE != 'false' }}
   env:
     # Reads run as the built-in token (needs checks:read + statuses:read).
     # The PAT is deliberately NOT the ambient GH_TOKEN — it cannot read
