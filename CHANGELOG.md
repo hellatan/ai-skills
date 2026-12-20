@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.18.1](https://github.com/hellatan/ai-skills/compare/v2.18.0...v2.18.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **session-cleanup:** treat session-made scaffolding as a blocking git gap ([#263](https://github.com/hellatan/ai-skills/issues/263)) ([020420c](https://github.com/hellatan/ai-skills/commit/020420c4f831ada4b7e4f93cdf943ae04e411447))
+
+
+### Chores
+
+* **release:** develop → main ([e6f589a](https://github.com/hellatan/ai-skills/commit/e6f589a56b488f3b568bffbbbc83e7414627e5c6))
+
 ## [2.18.0](https://github.com/hellatan/ai-skills/compare/v2.17.0...v2.18.0) (2026-12-20)
 
 
