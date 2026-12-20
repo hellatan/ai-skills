@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.18.0](https://github.com/hellatan/ai-skills/compare/v2.17.0...v2.18.0) (2026-12-20)
+
+
+### Features
+
+* **gh-actions-init:** retry the release-please step once ([#259](https://github.com/hellatan/ai-skills/issues/259)) ([658c77d](https://github.com/hellatan/ai-skills/commit/658c77d380527676a2dd88e86d48db0710cfdd0e))
+
+
+### Chores
+
+* **release:** develop → main ([39587ce](https://github.com/hellatan/ai-skills/commit/39587cec3575e109f9eaf38bd97dd53384e41ccf))
+
+
+### Continuous Integration
+
+* **release:** retry the release-please step once; post a notice when it recovers ([#261](https://github.com/hellatan/ai-skills/issues/261)) ([cc5261f](https://github.com/hellatan/ai-skills/commit/cc5261f59b5ab1cdf6185a8307f553263b7e0b57))
+
 ## [2.17.0](https://github.com/hellatan/ai-skills/compare/v2.16.1...v2.17.0) (2026-10-28)
 
 
