@@ -42,6 +42,14 @@ target.
 Report the real git state — never from memory:
 
 - Uncommitted changes and untracked files (`git status`).
+- **Scaffolding the session itself created**: symlinks or copies placed to make a
+  worktree runnable (a `.venv` or `node_modules` symlinked from the main checkout, a
+  copied `.env`, a temporary config entry). An untracked file the session made is a
+  **gap, never a note**. It does not count as "harmless because it goes when the
+  worktree is removed": the worktree may be kept, and the user still sees it in
+  `git status`. Offer to delete it now. Gitignored copies don't show in
+  `git status`, so list from the session's own actions what was copied or installed,
+  and check each one.
 - Unpushed commits (`git log @{u}..HEAD`, or note there is no upstream).
 - Live PR state, checked now, not recalled — a PR's draft/merged/CI status
   changes out of band, so query it (e.g. `gh pr view`) rather than trusting an
